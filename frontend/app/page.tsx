@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Clock,
   ExternalLink,
   Loader2,
   RefreshCw,
@@ -100,6 +101,7 @@ const IMPACTS: Array<{ id: "High" | "Medium" | "Low" | "Holiday"; label: string;
 
 export default function ForexFactoryCalendarHome() {
   const [week, setWeek] = useState<"this_week" | "next_week">("this_week");
+  const [upcomingOnly, setUpcomingOnly] = useState<boolean>(false);
   const [selectedCurrencies, setSelectedCurrencies] = useState<string[]>(["USD"]);
   const [selectedImpacts, setSelectedImpacts] = useState<string[]>(["High", "Medium"]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -107,7 +109,6 @@ export default function ForexFactoryCalendarHome() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Prediction drawer state
   const [activeEvent, setActiveEvent] = useState<FFEvent | null>(null);
   const [predictLoading, setPredictLoading] = useState(false);
   const [prediction, setPrediction] = useState<DeepPredictionPayload | null>(null);
@@ -142,9 +143,19 @@ export default function ForexFactoryCalendarHome() {
     );
   };
 
+  const isEventPassed = (dateUtc: string) => {
+    const t = Date.parse(dateUtc);
+    return !Number.isNaN(t) && t < Date.now();
+  };
+
   const filteredEvents = useMemo(() => {
     if (!data?.events) return [];
+    const nowMs = Date.now();
     return data.events.filter((ev) => {
+      if (upcomingOnly) {
+        const t = Date.parse(ev.date_utc);
+        if (!Number.isNaN(t) && t < nowMs) return false;
+      }
       if (selectedCurrencies.length > 0 && !selectedCurrencies.includes(ev.currency)) {
         return false;
       }
@@ -160,7 +171,7 @@ export default function ForexFactoryCalendarHome() {
       }
       return true;
     });
-  }, [data, selectedCurrencies, selectedImpacts, searchQuery]);
+  }, [data, upcomingOnly, selectedCurrencies, selectedImpacts, searchQuery]);
 
   const groupedByDay = useMemo(() => {
     const groups: Record<string, FFEvent[]> = {};
@@ -228,18 +239,29 @@ export default function ForexFactoryCalendarHome() {
 
   return (
     <div className="space-y-5">
-      {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl md:text-2xl font-bold text-white tracking-tight">
             Economic Calendar &amp; Deep News Prediction
           </h1>
           <p className="text-xs text-slate-400 mt-1">
-            Live Forex Factory schedule in Asia/Dhaka (BDT). Click <strong className="text-terminal-accent">Prediction</strong> on any event for full AI + FRED deep research.
+            Live schedule in Asia/Dhaka (BDT). Click <strong className="text-terminal-accent">Prediction</strong> on any event for full AI + FRED deep research.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setUpcomingOnly((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-medium transition-colors ${
+              upcomingOnly
+                ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300"
+                : "bg-terminal-surface border-terminal-border text-slate-300 hover:text-white"
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5" />
+            {upcomingOnly ? "Upcoming Only: ON" : "Upcoming Only: OFF"}
+          </button>
+
           <div className="flex rounded-md border border-terminal-border bg-terminal-surface p-0.5 text-xs">
             <button
               onClick={() => setWeek("this_week")}
@@ -272,7 +294,6 @@ export default function ForexFactoryCalendarHome() {
         </div>
       </div>
 
-      {/* Filters Bar (Forex Factory Style) */}
       <div className="bg-terminal-surface border border-terminal-border rounded-lg p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative flex-1 min-w-[220px]">
@@ -285,7 +306,6 @@ export default function ForexFactoryCalendarHome() {
             />
           </div>
 
-          {/* Impact Filter */}
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] font-mono text-slate-400 mr-1">IMPACT:</span>
             {IMPACTS.map((imp) => {
@@ -308,7 +328,6 @@ export default function ForexFactoryCalendarHome() {
           </div>
         </div>
 
-        {/* Currency Filter */}
         <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-terminal-border/60">
           <span className="text-[11px] font-mono text-slate-400 mr-1">CURRENCY:</span>
           <button
@@ -340,23 +359,17 @@ export default function ForexFactoryCalendarHome() {
         </div>
       </div>
 
-      {error && (
-        <SetupStateBanner
-          title="Calendar Feed Notice"
-          detail={error}
-        />
-      )}
+      {error && <SetupStateBanner title="Calendar Feed Notice" detail={error} />}
 
-      {/* Calendar Table */}
       <div className="bg-terminal-surface border border-terminal-border rounded-lg overflow-hidden">
         {loading ? (
           <div className="p-10 text-center text-xs font-mono text-slate-400 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-terminal-accent" />
-            Loading live Forex Factory economic calendar (Asia/Dhaka)...
+            Loading live economic calendar (Asia/Dhaka)...
           </div>
         ) : groupedByDay.length === 0 ? (
           <div className="p-10 text-center text-xs text-slate-400">
-            No events match your current Currency / Impact filters for this week. Try clicking <strong>ALL</strong> currencies or switching to <strong>Next Week</strong>.
+            No matching events for this filter. Try turning off <strong>Upcoming Only</strong>, clicking <strong>ALL</strong> currencies, or switching to <strong>Next Week</strong>.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -367,7 +380,7 @@ export default function ForexFactoryCalendarHome() {
                   <th className="py-2.5 px-3">Cur</th>
                   <th className="py-2.5 px-3">Impact</th>
                   <th className="py-2.5 px-3">News Event</th>
-                  <th className="py-2.5 px-3 text-right">Actual</th>
+                  <th className="py-2.5 px-3 text-right">Status / Actual</th>
                   <th className="py-2.5 px-3 text-right">Forecast</th>
                   <th className="py-2.5 px-3 text-right">Previous</th>
                   <th className="py-2.5 px-3 text-right">Deep Research</th>
@@ -384,43 +397,58 @@ export default function ForexFactoryCalendarHome() {
                         {dayKey} ({events.length} events)
                       </td>
                     </tr>
-                    {events.map((ev) => (
-                      <tr
-                        key={ev.id}
-                        className="hover:bg-terminal-elevated/40 transition-colors"
-                      >
-                        <td className="py-2.5 px-3 font-mono text-slate-300 tabular-nums whitespace-nowrap">
-                          {ev.time_hm}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono font-bold text-white">
-                          {ev.currency}
-                        </td>
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          {impactBadge(ev.impact)}
-                        </td>
-                        <td className="py-2.5 px-3 font-medium text-slate-100">
-                          {ev.title}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono text-right text-emerald-300 tabular-nums">
-                          {ev.actual || "—"}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono text-right text-slate-200 tabular-nums">
-                          {ev.forecast || "—"}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono text-right text-slate-400 tabular-nums">
-                          {ev.previous || "—"}
-                        </td>
-                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          <button
-                            onClick={() => handlePredict(ev)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-terminal-accent text-slate-950 font-semibold text-[11px] hover:bg-sky-300 transition-colors"
-                          >
-                            <Sparkles className="w-3.5 h-3.5" />
-                            Prediction
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {events.map((ev) => {
+                      const passed = isEventPassed(ev.date_utc);
+                      return (
+                        <tr
+                          key={ev.id}
+                          className={`hover:bg-terminal-elevated/40 transition-colors ${
+                            passed ? "opacity-80" : ""
+                          }`}
+                        >
+                          <td className="py-2.5 px-3 font-mono text-slate-300 tabular-nums whitespace-nowrap">
+                            {ev.time_hm}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono font-bold text-white">
+                            {ev.currency}
+                          </td>
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            {impactBadge(ev.impact)}
+                          </td>
+                          <td className="py-2.5 px-3 font-medium text-slate-100">
+                            {ev.title}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-right tabular-nums whitespace-nowrap">
+                            {ev.actual ? (
+                              <span className="text-emerald-300 font-semibold">{ev.actual}</span>
+                            ) : passed ? (
+                              <span className="px-2 py-0.5 rounded bg-slate-700/60 text-slate-300 text-[10px]">
+                                Released
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[10px]">
+                                Upcoming
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-right text-slate-200 tabular-nums">
+                            {ev.forecast || "—"}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-right text-slate-400 tabular-nums">
+                            {ev.previous || "—"}
+                          </td>
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            <button
+                              onClick={() => handlePredict(ev)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-terminal-accent text-slate-950 font-semibold text-[11px] hover:bg-sky-300 transition-colors"
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                              {passed ? "Review / Predict" : "Prediction"}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </React.Fragment>
                 ))}
               </tbody>
@@ -429,7 +457,6 @@ export default function ForexFactoryCalendarHome() {
         )}
       </div>
 
-      {/* Deep Research Prediction Drawer / Modal */}
       {activeEvent && (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm">
           <div className="w-full max-w-3xl bg-terminal-bg border-l border-terminal-border h-full overflow-y-auto p-5 md:p-6 space-y-5">
@@ -479,7 +506,6 @@ export default function ForexFactoryCalendarHome() {
 
             {!predictLoading && prediction?.status === "OK" && prediction.prediction && (
               <div className="space-y-5 text-xs">
-                {/* Executive Summary & Simple Explanation */}
                 <div className="p-4 rounded-lg bg-terminal-surface border border-terminal-border space-y-2.5">
                   <div className="font-semibold text-terminal-accent text-sm">
                     Executive Summary
@@ -497,7 +523,6 @@ export default function ForexFactoryCalendarHome() {
                   </div>
                 </div>
 
-                {/* Probability Distributions */}
                 <div className="space-y-3">
                   <div className="p-4 rounded-lg bg-terminal-surface border border-terminal-border space-y-2">
                     <div className="font-semibold text-white">Event Outcome Probabilities</div>
@@ -529,7 +554,6 @@ export default function ForexFactoryCalendarHome() {
                   </div>
                 </div>
 
-                {/* Scenarios */}
                 <div className="space-y-2.5">
                   <div className="font-semibold text-white text-sm">Scenario Playbook</div>
                   <div className="grid grid-cols-1 gap-3">
@@ -546,7 +570,6 @@ export default function ForexFactoryCalendarHome() {
                   </div>
                 </div>
 
-                {/* Supporting vs Contradictory Evidence */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="p-3.5 rounded-lg bg-terminal-surface border border-emerald-500/30">
                     <div className="font-semibold text-emerald-300 mb-1.5">Supporting Evidence</div>
@@ -566,7 +589,6 @@ export default function ForexFactoryCalendarHome() {
                   </div>
                 </div>
 
-                {/* Analyst Checklist & Sources */}
                 <div className="p-4 rounded-lg bg-terminal-surface border border-terminal-border space-y-2">
                   <div className="font-semibold text-white">Pre-Release Analyst Checklist</div>
                   <ul className="list-disc pl-4 space-y-1 text-slate-300">
