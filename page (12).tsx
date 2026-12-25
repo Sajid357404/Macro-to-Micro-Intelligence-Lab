@@ -2,67 +2,94 @@
 
 import React, { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
-import { CategoryTag, SectionCard, SetupStateBanner } from "@/components/common/TerminalUI";
+import { CategoryTag, SectionCard } from "@/components/common/TerminalUI";
 
-interface TerminalPayload {
+interface PositioningResponse {
   instrument: string;
-  market_structure: { market_type: string; centralized_order_book: boolean; disclosure: string };
-  quote: { status: string; data: Record<string, unknown> | null; setup_instructions?: string };
-  core_macro_drivers: string[];
-  related_futures_contract: string;
+  cftc_contract_code: string;
+  cot_frequency_disclosure: string;
+  cot_data: Record<string, unknown>;
+  derivatives_availability: Record<string, string>;
 }
 
-export default function Nas100TerminalPage() {
-  const [data, setData] = useState<TerminalPayload | null>(null);
+export default function PositioningPage() {
+  const [instrument, setInstrument] = useState<"XAUUSD" | "NAS100">("XAUUSD");
+  const [data, setData] = useState<PositioningResponse | null>(null);
+  const [loadingLive, setLoadingLive] = useState(false);
+
+  const fetchPositioning = (inst: string, live = false) => {
+    setLoadingLive(live);
+    apiRequest<PositioningResponse>(`/positioning/cot/${inst}?fetch_live=${live}`)
+      .then(setData)
+      .finally(() => setLoadingLive(false));
+  };
 
   useEffect(() => {
-    apiRequest<TerminalPayload>("/instruments/NAS100/terminal").then(setData).catch(() => {});
-  }, []);
+    fetchPositioning(instrument, false);
+  }, [instrument]);
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl md:text-2xl font-bold text-blue-300">
-          NAS100 — Nasdaq-100 Intelligence Terminal
-        </h1>
-        <p className="text-xs text-slate-400 mt-1">
-          Dedicated duration, real-yield, liquidity, and CME NQ futures research terminal for Nasdaq-100.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl md:text-2xl font-bold text-white">
+            Positioning & Derivatives Intelligence
+          </h1>
+          <p className="text-xs text-slate-400 mt-1">
+            Official CFTC Commitment of Traders (COT) public API integration with honest availability boundaries for paid options data.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          {(["XAUUSD", "NAS100"] as const).map((sym) => (
+            <button
+              key={sym}
+              onClick={() => setInstrument(sym)}
+              className={`px-3 py-1.5 rounded text-xs font-mono border ${
+                instrument === sym
+                  ? "bg-terminal-accent/20 border-terminal-accent text-terminal-accent"
+                  : "bg-terminal-surface border-terminal-border text-slate-300"
+              }`}
+            >
+              {sym}
+            </button>
+          ))}
+          <button
+            onClick={() => fetchPositioning(instrument, true)}
+            disabled={loadingLive}
+            className="px-3 py-1.5 rounded bg-terminal-accent text-slate-950 font-semibold text-xs"
+          >
+            {loadingLive ? "Querying CFTC..." : "Fetch Live CFTC COT"}
+          </button>
+        </div>
       </div>
 
       {data && (
-        <>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <SectionCard
-            title="Index Reference Quote & Provenance"
-            subtitle={`Related exchange contract: ${data.related_futures_contract}`}
-            badge={<CategoryTag kind={data.quote.status === "OK" ? "DELAYED" : "SETUP_REQUIRED"} />}
+            title={`CFTC Commitment of Traders (${data.instrument})`}
+            subtitle={`Contract code: ${data.cftc_contract_code} • ${data.cot_frequency_disclosure}`}
+            badge={<CategoryTag kind="DELAYED" />}
           >
-            {data.quote.status === "OK" && data.quote.data ? (
-              <div className="font-mono text-2xl text-blue-300 tabular-nums">
-                {String(data.quote.data.price)}
-              </div>
-            ) : (
-              <SetupStateBanner
-                title="Live NAS100 Feed Not Configured"
-                detail={data.quote.setup_instructions || "Configure TWELVE_DATA_API_KEY in backend .env to retrieve reference NAS100 index quotes."}
-                envVar="TWELVE_DATA_API_KEY"
-              />
-            )}
-            <p className="text-xs text-slate-400 mt-3 leading-relaxed">
-              <strong className="text-slate-200">Market Structure Disclosure:</strong> {data.market_structure.disclosure}
-            </p>
+            <pre className="text-[11px] font-mono bg-terminal-bg border border-terminal-border p-3 rounded overflow-x-auto max-h-80 text-slate-300">
+              {JSON.stringify(data.cot_data, null, 2)}
+            </pre>
           </SectionCard>
 
-          <SectionCard title="Primary NAS100 Macro Transmission Drivers" badge={<CategoryTag kind="EXPLANATION" />}>
-            <ul className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
-              {data.core_macro_drivers.map((d) => (
-                <li key={d} className="p-3 rounded bg-terminal-bg border border-terminal-border text-slate-200">
-                  {d}
-                </li>
+          <SectionCard
+            title="Derivatives & Dealer Positioning Data Availability"
+            subtitle="We never fabricate dealer gamma exposure or institutional options flows"
+            badge={<CategoryTag kind="FACT" />}
+          >
+            <div className="space-y-2.5 text-xs">
+              {Object.entries(data.derivatives_availability).map(([k, v]) => (
+                <div key={k} className="p-3 rounded bg-terminal-bg border border-terminal-border">
+                  <div className="font-mono text-slate-200 uppercase text-[11px]">{k.replace(/_/g, " ")}</div>
+                  <div className="text-slate-400 mt-0.5">{v}</div>
+                </div>
               ))}
-            </ul>
+            </div>
           </SectionCard>
-        </>
+        </div>
       )}
     </div>
   );

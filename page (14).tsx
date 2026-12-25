@@ -2,72 +2,60 @@
 
 import React, { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
+import { ProviderStatus } from "@/types";
 import { CategoryTag, SectionCard } from "@/components/common/TerminalUI";
 
-interface PerfPayload {
-  total_resolved_forecasts: number;
-  model_maturity_label: string;
-  evaluation: {
-    status: string;
-    sample_size: number;
-    model_brier_score: number | null;
-    baseline_brier_score: number | null;
-    model_log_loss: number | null;
-    skill_score_vs_baseline: number | null;
-    directional_accuracy_pct?: number | null;
-  };
-}
-
-export default function PerformancePage() {
-  const [data, setData] = useState<PerfPayload | null>(null);
+export default function SourcesHealthPage() {
+  const [providers, setProviders] = useState<ProviderStatus[]>([]);
+  const [cacheBackend, setCacheBackend] = useState<string>("");
 
   useEffect(() => {
-    apiRequest<PerfPayload>("/performance/calibration").then(setData).catch(() => {});
+    apiRequest<{ cache_backend: string; providers: ProviderStatus[] }>("/sources/health")
+      .then((res) => {
+        setProviders(res.providers);
+        setCacheBackend(res.cache_backend);
+      })
+      .catch(() => {});
   }, []);
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-xl md:text-2xl font-bold text-white">
-          Forecast Accuracy &amp; Model Performance
+          Data Sources &amp; System Health
         </h1>
         <p className="text-xs text-slate-400 mt-1">
-          Strict chronological walk-forward Brier score, Log Loss, and empirical climatology baseline comparison on immutable forecast history.
+          Transparent provider metadata, update frequencies, licensing boundaries, and API key status. Cache backend: <span className="font-mono text-terminal-accent">{cacheBackend || "checking..."}</span>.
         </p>
       </div>
 
-      {data && (
-        <SectionCard
-          title="Out-of-Sample Calibration Summary"
-          subtitle={`Maturity classification: ${data.model_maturity_label}`}
-          badge={<CategoryTag kind="EXPERIMENTAL" />}
-        >
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 font-mono text-xs tabular-nums">
-            <div className="p-3 rounded bg-terminal-bg border border-terminal-border">
-              <div className="text-slate-400 text-[10px]">RESOLVED FORECASTS</div>
-              <div className="text-lg font-bold text-white mt-1">{data.total_resolved_forecasts}</div>
-            </div>
-            <div className="p-3 rounded bg-terminal-bg border border-terminal-border">
-              <div className="text-slate-400 text-[10px]">MODEL BRIER SCORE</div>
-              <div className="text-lg font-bold text-terminal-accent mt-1">
-                {data.evaluation.model_brier_score ?? "Needs >= 6"}
+      <SectionCard title="Configured & Optional Data Providers" badge={<CategoryTag kind="FACT" />}>
+        <div className="space-y-3 text-xs">
+          {providers.map((p) => (
+            <div key={p.id} className="p-4 rounded bg-terminal-bg border border-terminal-border flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="font-semibold text-white">{p.provider_name}</div>
+                <div className="text-slate-400">{p.data_type} • Frequency: {p.update_frequency}</div>
+                <div className="text-[11px] text-slate-500">{p.licensing_limitations}</div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {p.env_var_name && (
+                  <code className="text-[10px] font-mono bg-terminal-elevated px-2 py-1 rounded text-slate-300">
+                    {p.env_var_name}
+                  </code>
+                )}
+                <span className={`px-2.5 py-1 rounded font-mono text-[10px] font-semibold ${
+                  p.status === "READY"
+                    ? "bg-emerald-500/20 text-emerald-300"
+                    : "bg-amber-500/20 text-amber-300"
+                }`}>
+                  {p.status}
+                </span>
               </div>
             </div>
-            <div className="p-3 rounded bg-terminal-bg border border-terminal-border">
-              <div className="text-slate-400 text-[10px]">BASELINE BRIER</div>
-              <div className="text-lg font-bold text-slate-300 mt-1">
-                {data.evaluation.baseline_brier_score ?? "—"}
-              </div>
-            </div>
-            <div className="p-3 rounded bg-terminal-bg border border-terminal-border">
-              <div className="text-slate-400 text-[10px]">LOG LOSS</div>
-              <div className="text-lg font-bold text-slate-200 mt-1">
-                {data.evaluation.model_log_loss ?? "—"}
-              </div>
-            </div>
-          </div>
-        </SectionCard>
-      )}
+          ))}
+        </div>
+      </SectionCard>
     </div>
   );
 }
