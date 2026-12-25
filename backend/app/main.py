@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.analytics_routes import router as analytics_router
 from app.api.core_routes import router as core_router
+from app.api.forex_factory_routes import router as ff_router
 from app.api.research_routes import router as research_router
 from app.core.config import get_settings
 from app.core.rate_limit import RateLimitMiddleware
@@ -16,7 +17,6 @@ import app.models  # noqa: F401
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Ensure schema exists in local dev environments (Alembic handles production migrations)
     Base.metadata.create_all(bind=engine)
     yield
 
@@ -27,8 +27,8 @@ def create_app() -> FastAPI:
         title=settings.APP_NAME,
         version=settings.APP_VERSION,
         description=(
-            "Institutional-style macro-to-micro trading research, probability forecasting, "
-            "and independent analyst education platform for XAUUSD and NAS100."
+            "Streamlined Forex Factory-style economic calendar with one-click deep AI "
+            "probability research, macro indicators, trading academy, and research journal."
         ),
         lifespan=lifespan,
     )
@@ -44,6 +44,7 @@ def create_app() -> FastAPI:
     )
 
     prefix = settings.API_V1_PREFIX
+    app.include_router(ff_router, prefix=prefix)
     app.include_router(core_router, prefix=prefix)
     app.include_router(analytics_router, prefix=prefix)
     app.include_router(research_router, prefix=prefix)
