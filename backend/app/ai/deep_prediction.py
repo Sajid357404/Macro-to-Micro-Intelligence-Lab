@@ -58,8 +58,8 @@ async def _gather_live_macro_snapshot() -> List[Dict[str, Any]]:
     snapshot: List[Dict[str, Any]] = []
     for sid, label in key_series:
         resp = await provider_registry.fred.fetch_series_observations(sid, limit=2)
-        if resp.status == "OK" and [invalid URL] and resp.data.get("observations"):
-            obs = [invalid URL]["observations"]
+        if resp.status == "OK" and resp.data and resp.data.get("observations"):
+            obs = resp.data["observations"]
             snapshot.append(
                 {
                     "series_id": sid,
@@ -172,10 +172,14 @@ Return ONLY a single valid JSON object with these exact keys:
 
     model_name = settings.GEMINI_MODEL.strip()
     url = (
-        f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)"
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
         f"{model_name}:generateContent"
     )
 
+    # Gemini 3.8+ Flash: omit deprecated temperature; use LOW thinking for fast, reliable responses.
+    # Attempt 1: Google Search grounding + LOW thinking.
+    # Attempt 2: Pure JSON mode + LOW thinking (fallback if Search Grounding is unavailable on plan).
+    # Attempt 3: Minimal payload without thinkingConfig (fallback for older/other model IDs).
     payloads = [
         {
             "system_instruction": {"parts": [{"text": DEEP_PREDICTION_SYSTEM_PROMPT}]},
@@ -205,7 +209,7 @@ Return ONLY a single valid JSON object with these exact keys:
     async with httpx.AsyncClient(timeout=120.0) as client:
         for idx, pl in enumerate(payloads):
             try:
-                resp = await [invalid URL](
+                resp = await client.post(
                     url,
                     params={"key": settings.GEMINI_API_KEY},
                     json=pl,
@@ -237,6 +241,7 @@ Return ONLY a single valid JSON object with these exact keys:
         )
         parsed = _extract_json_block(raw_text)
 
+        # Enforce exact 100.00% normalization on every probability block
         if isinstance(parsed.get("event_outcome_probabilities"), dict):
             parsed["event_outcome_probabilities"] = normalize_probabilities(
                 parsed["event_outcome_probabilities"], expect_percent_scale=False
@@ -250,6 +255,7 @@ Return ONLY a single valid JSON object with these exact keys:
                 parsed["nas100_reaction"]["probabilities"], expect_percent_scale=False
             )
 
+        # Extract any live web citations from Gemini Search Grounding metadata
         grounding_sources: List[Dict[str, str]] = []
         gm = candidate.get("groundingMetadata", {})
         for chunk in gm.get("groundingChunks", []):
