@@ -34,7 +34,14 @@ def _extract_json_block(text: str) -> Dict[str, Any]:
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
         cleaned = re.sub(r"\s*```$", "", cleaned)
-    return json.loads(cleaned)
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            return json.loads(cleaned[start : end + 1])
+        raise
 
 
 async def _gather_live_macro_snapshot() -> List[Dict[str, Any]]:
@@ -51,8 +58,8 @@ async def _gather_live_macro_snapshot() -> List[Dict[str, Any]]:
     snapshot: List[Dict[str, Any]] = []
     for sid, label in key_series:
         resp = await provider_registry.fred.fetch_series_observations(sid, limit=2)
-        if resp.status == "OK" and resp.data and resp.data.get("observations"):
-            obs = resp.data["observations"]
+        if resp.status == "OK" and [invalid URL] and resp.data.get("observations"):
+            obs = [invalid URL]["observations"]
             snapshot.append(
                 {
                     "series_id": sid,
@@ -78,7 +85,8 @@ async def run_deep_event_prediction(
 ) -> Dict[str, Any]:
     """
     Execute a deep research prediction for a clicked Forex Factory calendar event.
-    Uses live FRED context + Gemini with Google Search grounding (fallback to standard Gemini JSON if needed).
+    Uses live FRED context + Gemini 3.x (with Google Search grounding if available,
+    falling back cleanly to fast structured JSON mode).
     """
     settings = get_settings()
     if not settings.GEMINI_API_KEY:
@@ -162,26 +170,31 @@ Return ONLY a single valid JSON object with these exact keys:
 }}
 """
 
+    model_name = settings.GEMINI_MODEL.strip()
     url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{settings.GEMINI_MODEL}:generateContent"
+        f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)"
+        f"{model_name}:generateContent"
     )
 
-    # First attempt with Google Search grounding for live web research; fallback to pure JSON mode if unsupported
     payloads = [
         {
             "system_instruction": {"parts": [{"text": DEEP_PREDICTION_SYSTEM_PROMPT}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "tools": [{"google_search": {}}],
-            "generationConfig": {"temperature": 0.25},
+            "generationConfig": {"thinkingConfig": {"thinkingLevel": "LOW"}},
         },
         {
             "system_instruction": {"parts": [{"text": DEEP_PREDICTION_SYSTEM_PROMPT}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {
-                "temperature": 0.25,
                 "responseMimeType": "application/json",
+                "thinkingConfig": {"thinkingLevel": "LOW"},
             },
+        },
+        {
+            "system_instruction": {"parts": [{"text": DEEP_PREDICTION_SYSTEM_PROMPT}]},
+            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json"},
         },
     ]
 
@@ -189,10 +202,10 @@ Return ONLY a single valid JSON object with these exact keys:
     body: Optional[Dict[str, Any]] = None
     used_search_grounding = False
 
-    async with httpx.AsyncClient(timeout=60.0) as client:
+    async with httpx.AsyncClient(timeout=120.0) as client:
         for idx, pl in enumerate(payloads):
             try:
-                resp = await client.post(
+                resp = await [invalid URL](
                     url,
                     params={"key": settings.GEMINI_API_KEY},
                     json=pl,
@@ -205,14 +218,14 @@ Return ONLY a single valid JSON object with these exact keys:
                 used_search_grounding = idx == 0
                 break
             except Exception as exc:
-                last_error = str(exc)
+                last_error = f"{type(exc).__name__}: {exc}"
 
     if body is None:
         return {
             "status": "ERROR",
             "message": (
                 f"Gemini Deep Research request failed ({last_error}). "
-                "Verify your GEMINI_API_KEY in Render Environment Variables (standard Google AI Studio keys start with AIza...)."
+                "Verify your GEMINI_API_KEY and GEMINI_MODEL in Render Environment Variables."
             ),
             "generated_at_utc": utc_now().isoformat(),
         }
@@ -224,7 +237,6 @@ Return ONLY a single valid JSON object with these exact keys:
         )
         parsed = _extract_json_block(raw_text)
 
-        # Enforce exact 100.00% normalization on every probability block
         if isinstance(parsed.get("event_outcome_probabilities"), dict):
             parsed["event_outcome_probabilities"] = normalize_probabilities(
                 parsed["event_outcome_probabilities"], expect_percent_scale=False
@@ -238,7 +250,6 @@ Return ONLY a single valid JSON object with these exact keys:
                 parsed["nas100_reaction"]["probabilities"], expect_percent_scale=False
             )
 
-        # Extract any live web citations from Gemini Search Grounding metadata
         grounding_sources: List[Dict[str, str]] = []
         gm = candidate.get("groundingMetadata", {})
         for chunk in gm.get("groundingChunks", []):
@@ -251,7 +262,7 @@ Return ONLY a single valid JSON object with these exact keys:
         return {
             "status": "OK",
             "model_status": "EXPERIMENTAL",
-            "model_used": settings.GEMINI_MODEL,
+            "model_used": model_name,
             "web_search_grounded": used_search_grounding,
             "fred_context_used": macro_snapshot,
             "grounding_sources": grounding_sources,
@@ -261,6 +272,6 @@ Return ONLY a single valid JSON object with these exact keys:
     except Exception as exc:
         return {
             "status": "ERROR",
-            "message": f"Failed to parse structured prediction output: {exc}",
+            "message": f"Failed to parse structured prediction output: {type(exc).__name__}: {exc}",
             "generated_at_utc": utc_now().isoformat(),
         }
